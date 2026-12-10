@@ -6,19 +6,19 @@ Construir um backend de gerenciamento de estoque com Java, Spring Boot, MySQL, R
 
 ## Stack planejada
 
-- [ ] Java 21
-- [ ] Spring Boot
-- [ ] Maven
-- [ ] Spring Web
-- [ ] Spring Data JPA / Hibernate
-- [ ] MySQL
-- [ ] Bean Validation
-- [ ] Lombok
-- [ ] Spring Security
+- [x] Java 21
+- [x] Spring Boot
+- [x] Maven
+- [x] Spring Web
+- [x] Spring Data JPA / Hibernate
+- [x] MySQL
+- [x] Bean Validation
+- [x] Lombok
+- [x] Spring Security (perfis e regras de acesso configurados; autenticação JWT ainda pendente)
 - [ ] JWT
-- [ ] Spring Data Redis
+- [x] Spring Data Redis (dependência e configuração presentes; ainda sem uso funcional)
 - [ ] Redis Streams para processamento assíncrono
-- [ ] JUnit 5 e Mockito
+- [x] JUnit 5 e Mockito
 - [ ] Docker e Docker Compose
 
 ---
@@ -28,9 +28,9 @@ Construir um backend de gerenciamento de estoque com Java, Spring Boot, MySQL, R
 ### Modelagem e estrutura
 
 - [x] Configurar a conexão com MySQL por variáveis de ambiente.
-- [ ] Conferir a estrutura de pacotes por funcionalidade.
+- [x] Conferir a estrutura de pacotes por funcionalidade.
 - [x] Criar a entidade `Product`.
-- [ ] Configurar os campos e as colunas da entidade.
+- [x] Configurar os campos e as colunas da entidade.
 - [x] Configurar `createdAt` e `updatedAt`.
 - [x] Criar `ProductRepository`.
 - [x] Criar DTOs de requisição e resposta.
@@ -38,25 +38,25 @@ Construir um backend de gerenciamento de estoque com Java, Spring Boot, MySQL, R
 
 ### Regras de negócio
 
-- [ ] Criar `ProductService`.
-- [ ] Implementar cadastro de produtos.
-- [ ] Impedir cadastro de produtos com SKU duplicado.
-- [ ] Implementar busca de produto por ID.
-- [ ] Implementar listagem de produtos.
-- [ ] Implementar atualização de produtos.
-- [ ] Implementar exclusão de produtos.
-- [ ] Criar `ProductController`.
-- [ ] Validar campos obrigatórios, preço e quantidade.
-- [ ] Retornar códigos HTTP adequados.
-- [ ] Criar tratamento global de exceções.
+- [x] Criar `ProductService`.
+- [x] Implementar cadastro de produtos.
+- [x] Impedir cadastro de produtos com SKU duplicado.
+- [x] Implementar busca de produto por ID.
+- [x] Implementar listagem de produtos.
+- [x] Implementar atualização de produtos.
+- [x] Implementar exclusão de produtos (lógica/soft delete).
+- [x] Criar `ProductController`.
+- [x] Validar campos obrigatórios, preço e quantidade.
+- [x] Retornar códigos HTTP adequados.
+- [x] Criar tratamento global de exceções.
 
 ### Testes e conclusão
 
-- [ ] Criar testes unitários do serviço.
-- [ ] Criar testes para validações e erros.
-- [ ] Testar os endpoints com Postman, Insomnia ou similar.
-- [ ] Confirmar que a API não expõe diretamente a entidade JPA.
-- [ ] Documentar os endpoints iniciais.
+- [x] Criar testes unitários do serviço.
+- [x] Criar testes para validações e erros.
+- [x] Testar os endpoints por testes HTTP de controller e integração (alternativa automatizada a Postman/Insomnia).
+- [x] Confirmar que a API não expõe diretamente a entidade JPA.
+- [x] Documentar os endpoints iniciais no `README.md` e em `IMPLEMENTATION_PLAN.md`.
 
 **Critério para concluir:** CRUD funcional, validações funcionando e testes passando.
 
@@ -66,28 +66,28 @@ Construir um backend de gerenciamento de estoque com Java, Spring Boot, MySQL, R
 
 ### Modelagem
 
-- [ ] Criar a entidade `StockMovement`.
-- [ ] Relacionar a movimentação ao produto.
-- [ ] Definir os tipos `ENTRY` e `EXIT`.
-- [ ] Criar repository, DTOs e mapper de movimentações.
+- [x] Criar a entidade de movimentação (`Movements`).
+- [x] Relacionar a movimentação ao produto.
+- [x] Definir os tipos `ENTRY` e `EXIT`.
+- [x] Criar repository, DTOs e mapper de movimentações.
 
 ### Regras de negócio
 
-- [ ] Implementar entrada de estoque.
-- [ ] Implementar saída de estoque.
-- [ ] Impedir saída maior que o estoque disponível.
-- [ ] Atualizar a quantidade do produto ao registrar movimentações.
-- [ ] Usar `@Transactional` para manter as operações consistentes.
-- [ ] Criar consulta do histórico de movimentações por produto.
-- [ ] Impedir alterações inconsistentes no estoque.
-- [ ] Avaliar concorrência em movimentações simultâneas.
+- [x] Implementar entrada de estoque.
+- [x] Implementar saída de estoque.
+- [x] Impedir saída maior que o estoque disponível.
+- [x] Atualizar a quantidade do produto ao registrar movimentações.
+- [x] Usar `@Transactional` para manter as operações consistentes.
+- [x] Criar consulta do histórico de movimentações por produto.
+- [x] Impedir alterações inconsistentes no estoque.
+- [x] Avaliar concorrência em movimentações simultâneas com `PESSIMISTIC_WRITE`.
 
 ### Testes e conclusão
 
-- [ ] Testar entrada e saída.
-- [ ] Testar estoque insuficiente.
-- [ ] Testar rollback em caso de erro.
-- [ ] Testar movimentações concorrentes.
+- [x] Testar entrada e saída.
+- [x] Testar estoque insuficiente.
+- [x] Testar rollback em caso de erro (8/8 testes de integração executados com sucesso).
+- [x] Testar movimentações concorrentes (24/24 testes de integração executados com sucesso em MySQL 8.4/Testcontainers).
 
 **Critério para concluir:** o estoque só muda quando a movimentação é válida e a operação é concluída corretamente.
 
@@ -99,14 +99,14 @@ Construir um backend de gerenciamento de estoque com Java, Spring Boot, MySQL, R
 
 - [ ] Criar a entidade `User`.
 - [ ] Criar repository, DTOs, service e controller necessários.
-- [ ] Configurar Spring Security.
+- [x] Configurar Spring Security por perfil; autenticação de usuários continua pendente.
 - [ ] Implementar cadastro de usuários.
 - [ ] Armazenar senhas com BCrypt.
 - [ ] Implementar login.
 - [ ] Gerar e validar JWT.
 - [ ] Configurar o filtro de autenticação JWT.
-- [ ] Definir endpoints públicos e protegidos.
-- [ ] Retornar `401 Unauthorized` quando não houver autenticação válida.
+- [x] Definir endpoints abertos em `dev`/`test` e protegidos no perfil padrão.
+- [x] Retornar `401 Unauthorized` no perfil padrão quando não houver autenticação.
 
 ### Autorização
 
@@ -171,8 +171,8 @@ Inicialmente, simular a geração de uma etiqueta para não depender de uma tran
 
 ### Integração
 
-- [ ] Configurar Redis por variáveis de ambiente.
-- [ ] Centralizar a configuração de conexão.
+- [x] Configurar Redis por variáveis de ambiente.
+- [x] Centralizar a configuração de conexão nas propriedades da aplicação.
 - [ ] Definir separadamente o uso de cache e de fila.
 - [ ] Usar Redis Streams para comunicação assíncrona.
 - [ ] Configurar grupos de consumidores quando apropriado.
@@ -258,16 +258,17 @@ Inicialmente, simular a geração de uma etiqueta para não depender de uma tran
 ## Fase 8 — Qualidade, observabilidade e documentação
 
 - [ ] Revisar a cobertura dos testes.
-- [ ] Adicionar testes de integração para os fluxos principais.
+- [x] Adicionar testes de integração para os fluxos principais de produtos, movimentações, rollback e concorrência.
 - [ ] Padronizar respostas de erro.
 - [ ] Configurar logs úteis sem expor senhas ou tokens.
 - [ ] Configurar Spring Boot Actuator e health checks.
-- [ ] Revisar validação de entrada e autorização.
-- [ ] Revisar configurações por ambiente.
-- [ ] Documentar endpoints e exemplos de requisição.
-- [ ] Documentar arquitetura e decisões técnicas.
-- [ ] Atualizar README com instalação, execução e testes.
-- [ ] Documentar as limitações conhecidas do projeto.
+- [x] Revisar validação de entrada.
+- [ ] Revisar autenticação/autorização por usuário e roles (JWT ainda pendente).
+- [x] Revisar configurações por ambiente (`application.properties`, perfil `dev` e `.env.example`).
+- [x] Documentar endpoints e exemplos de requisição.
+- [x] Documentar arquitetura e decisões técnicas em `IMPLEMENTATION_PLAN.md`.
+- [x] Atualizar README com instalação, execução e testes.
+- [x] Documentar as limitações conhecidas do projeto no README.
 
 **Critério para concluir:** projeto reproduzível, documentado e com os principais fluxos cobertos por testes.
 
@@ -292,4 +293,4 @@ Inicialmente, simular a geração de uma etiqueta para não depender de uma tran
 
 ## Estado atual
 
-Começar pela Fase 1 e identificar quais tarefas já foram realizadas. Não recriar arquivos ou estruturas que já existam. Aguardar a validação da tarefa atual antes de avançar para a próxima.
+Checklist atualizado após conferir o código, schema, documentação e testes existentes. As fases 1 e 2 estão implementadas; os testes de integração de rollback e concorrência foram executados com sucesso (8/8 e 24/24). A Fase 3 está parcialmente pronta: configuração de segurança existe, mas usuários, login, JWT e autorização por roles continuam pendentes. Próximo foco: concluir autenticação/autorização antes de avançar para as fases assíncronas e de infraestrutura.

@@ -3,6 +3,10 @@ package com.stockFlow.stockflow_api.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,16 +21,19 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.stockFlow.stockflow_api.integration.support.Concurrently;
 import com.stockFlow.stockflow_api.integration.support.Concurrently.Outcome;
+import com.stockFlow.stockflow_api.integration.support.MySqlTestContainer;
 import com.stockFlow.stockflow_api.movements.StockMovementService;
 import com.stockFlow.stockflow_api.movements.dto.CreateMovementRequest;
 import com.stockFlow.stockflow_api.movements.enums.MovementTypeEnum;
 import com.stockFlow.stockflow_api.movements.exception.InsufficientStockException;
+import com.stockFlow.stockflow_api.products.ProductRepository;
 import com.stockFlow.stockflow_api.products.ProductService;
 import com.stockFlow.stockflow_api.products.exception.ProductNotFoundException;
 
@@ -48,7 +55,75 @@ class StockConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
     private ProductService productService;
 
     @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
+
+    // ------------------------------------------------------------------ isolamento / produtos distintos
+
+    /**
+     * Documenta o isolamento efetivo da conexão do pool (Isolation.DEFAULT →
+     * padrão MySQL InnoDB). Não altera configuração Spring/MySQL.
+     */
+    @Test
+    void conexaoDoPool_expoeIsolamentoRepeatableRead_semOverrideNaAplicacao() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            String isolation = jdbc.queryForObject("SELECT @@transaction_isolation", String.class);
+            assertThat(isolation)
+                    .as("isolamento efetivo sem override na aplicação (padrão MySQL 8.4/InnoDB)")
+                    .isEqualToIgnoringCase("REPEATABLE-READ");
+        });
+    }
+
+    /**
+     * Enquanto a TX A mantém {@code SELECT ... FOR UPDATE} no produto A, uma
+     * movimentação no produto B deve concluir. Sincronização só com latches:
+     * {@code lockHeld} (A já trava) e {@code releaseA} (libera A depois que B
+     * terminou e a future de A ainda está aberta).
+     */
+    @RepeatedTest(3)
+    void produtoB_progrideEnquantoProdutoA_mantemLock() throws Exception {
+        long idA = createProduct(10, 0);
+        long idB = createProduct(10, 0);
+
+        CountDownLatch lockHeld = new CountDownLatch(1);
+        CountDownLatch releaseA = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> holderA = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                assertThat(productRepository.findActiveByIdForUpdate(idA)).isPresent();
+                lockHeld.countDown();
+                try {
+                    assertThat(releaseA.await(30, TimeUnit.SECONDS))
+                            .as("sinal para liberar o lock de A").isTrue();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ex);
+                }
+            }));
+
+            assertThat(lockHeld.await(30, TimeUnit.SECONDS))
+                    .as("TX A deveria já deter o lock do produto A").isTrue();
+            assertThat(holderA.isDone()).as("TX A ainda segura o lock").isFalse();
+
+            register(idB, MovementTypeEnum.ENTRY, 3);
+
+            assertThat(holderA.isDone())
+                    .as("B deve terminar enquanto A ainda mantém o lock").isFalse();
+            assertThat(quantityOf(idB)).isEqualTo(13);
+            assertThat(quantityOf(idA)).isEqualTo(10);
+            assertThat(movementCount(idB, "ENTRY")).isEqualTo(2); // inicial + ENTRY do teste
+            assertBalanceMatchesHistory(idB);
+            assertBalanceMatchesHistory(idA);
+
+            releaseA.countDown();
+            holderA.get(30, TimeUnit.SECONDS);
+        } finally {
+            releaseA.countDown();
+            pool.shutdownNow();
+        }
+    }
 
     // ------------------------------------------------------------------ helpers
 
@@ -192,9 +267,11 @@ class StockConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
 
     /**
      * Determinístico: a transação da exclusão segura o lock da linha (T-04) enquanto
-     * N saídas tentam entrar — todas bloqueiam. Após o COMMIT da exclusão, o
-     * {@code SELECT ... FOR UPDATE ... deleted_at IS NULL} das saídas enxerga o produto
-     * excluído e NENHUMA é aceita (404).
+     * N saídas tentam entrar — todas bloqueiam. A espera é observada em
+     * {@code performance_schema.data_lock_waits} (products / PRIMARY / LOCK_DATA do
+     * produto) via {@link MySqlTestContainer#rootConnection}. Após o COMMIT da
+     * exclusão, o {@code SELECT ... FOR UPDATE ... deleted_at IS NULL} das saídas
+     * enxerga o produto excluído e NENHUMA é aceita (404).
      */
     @RepeatedTest(2)
     void exclusaoVsSaidas_deterministico_nenhumaSaidaEAceitaAposOCommitDaExclusao() throws Exception {
@@ -214,7 +291,7 @@ class StockConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
                 }
                 try {
                     assertThat(launched.await(30, TimeUnit.SECONDS)).isTrue();
-                    Thread.sleep(1500); // dá tempo de todas chegarem ao SELECT ... FOR UPDATE e bloquearem
+                    awaitProductPrimaryLockWaits(id, exits, TimeUnit.SECONDS.toMillis(30));
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException(ex);
@@ -238,6 +315,55 @@ class StockConcurrencyIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(quantityOf(id)).isEqualTo(50);
         assertThat(movementCount(id)).isEqualTo(1);
         assertBalanceMatchesHistory(id);
+    }
+
+    /**
+     * Conta transações distintas em {@code data_lock_waits} cujo lock solicitado e o
+     * bloqueador são em {@code products} / {@code PRIMARY} com {@code LOCK_DATA} do
+     * produto. Faz polling até {@code expectedWaits} ou falha com a contagem vista.
+     */
+    private static void awaitProductPrimaryLockWaits(long productId, int expectedWaits, long timeoutMs)
+            throws InterruptedException {
+        String lockData = Long.toString(productId);
+        String sql = """
+                SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID)
+                FROM performance_schema.data_lock_waits w
+                INNER JOIN performance_schema.data_locks req
+                    ON req.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                INNER JOIN performance_schema.data_locks blk
+                    ON blk.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
+                WHERE req.OBJECT_SCHEMA = ?
+                  AND req.OBJECT_NAME = 'products'
+                  AND req.INDEX_NAME = 'PRIMARY'
+                  AND blk.OBJECT_SCHEMA = ?
+                  AND blk.OBJECT_NAME = 'products'
+                  AND blk.INDEX_NAME = 'PRIMARY'
+                  AND TRIM(BOTH '''' FROM req.LOCK_DATA) = ?
+                  AND TRIM(BOTH '''' FROM blk.LOCK_DATA) = ?
+                """;
+        String schema = MySqlTestContainer.DATABASE;
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        int observed = 0;
+        while (System.nanoTime() < deadline) {
+            try (Connection connection = MySqlTestContainer.rootConnection(MySqlTestContainer.get());
+                    PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setString(1, schema);
+                statement.setString(2, schema);
+                statement.setString(3, lockData);
+                statement.setString(4, lockData);
+                try (ResultSet rs = statement.executeQuery()) {
+                    observed = rs.next() ? rs.getInt(1) : 0;
+                }
+            } catch (SQLException ex) {
+                throw new IllegalStateException("Falha ao consultar performance_schema.data_lock_waits", ex);
+            }
+            if (observed >= expectedWaits) {
+                return;
+            }
+            TimeUnit.MILLISECONDS.sleep(25);
+        }
+        throw new AssertionError("Timeout aguardando esperas em products PRIMARY id=" + productId
+                + ": esperadas=" + expectedWaits + ", observadas=" + observed);
     }
 
     /**

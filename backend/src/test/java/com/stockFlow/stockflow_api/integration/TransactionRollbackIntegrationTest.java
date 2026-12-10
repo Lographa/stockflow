@@ -3,6 +3,7 @@ package com.stockFlow.stockflow_api.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import com.stockFlow.stockflow_api.movements.Movements;
 import com.stockFlow.stockflow_api.movements.MovementsRepository;
 import com.stockFlow.stockflow_api.movements.StockMovementService;
 import com.stockFlow.stockflow_api.movements.dto.CreateMovementRequest;
@@ -32,11 +34,14 @@ import jakarta.persistence.PersistenceContext;
 
 /**
  * QA-03 — transação/rollback (AGENTS.md: saldo e movimentação na MESMA
- * transação). {@code MovementsRepository.save} é espionado para gravar a
- * movimentação, dar {@code flush} (o UPDATE do saldo também vai ao MySQL, dentro
- * da transação) e SÓ ENTÃO lançar exceção. O teste prova duas coisas:
- * (1) dentro da transação o saldo já estava alterado no MySQL;
- * (2) depois do rollback, saldo e histórico voltaram ao estado original — nada órfão.
+ * transação). {@code MovementsRepository.save} é espionado, mas a persistência
+ * real e a falha usam o colaborador concreto {@link EntityManager}:
+ * {@code persist} + {@code flush} (INSERT da movimentação e UPDATE do saldo na
+ * mesma TX) → leitura nativa → {@link IllegalStateException}. Não se chama
+ * {@code callRealMethod()} no save da interface Spring Data.
+ * <p>
+ * Prova: (1) dentro da TX o MySQL já refletia a mudança; (2) após rollback,
+ * saldo e histórico voltam ao original — nada órfão.
  *
  * Fica em classe própria porque o spy cria um contexto Spring separado.
  */
@@ -59,13 +64,16 @@ class TransactionRollbackIntegrationTest extends AbstractMySqlIntegrationTest {
     private final AtomicReference<Object> seenInsideTransaction = new AtomicReference<>();
 
     /**
-     * Arma a falha: movimentação gravada + flush + leitura nativa na mesma transação + exceção.
+     * Arma a falha: persistência concreta da movimentação + flush do saldo +
+     * leitura nativa na mesma transação + exceção.
      *
      * @param observeSql consulta nativa de 1 parâmetro executada dentro da transação
      */
     private void failAfterSavingMovement(String observeSql, Object parameter) {
         doAnswer(invocation -> {
-            invocation.callRealMethod(); // INSERT da movimentação
+            Movements movement = invocation.getArgument(0);
+            // Colaborador concreto: evita callRealMethod() em método abstrato da interface.
+            entityManager.persist(movement);
             entityManager.flush(); // envia também o UPDATE do saldo (e demais alterações pendentes)
             seenInsideTransaction.set(entityManager.createNativeQuery(observeSql)
                     .setParameter(1, parameter).getSingleResult());
@@ -78,6 +86,7 @@ class TransactionRollbackIntegrationTest extends AbstractMySqlIntegrationTest {
     @Test
     void saidaQueFalhaAposAlterarOSaldo_revertSaldoEHistorico() throws Exception {
         long id = createProduct(10, 0);
+        clearInvocations(movementsRepository); // ignora o save da ENTRY inicial do createProduct
         failAfterSavingMovement("SELECT quantity FROM products WHERE id = ?1", id);
 
         assertThatThrownBy(() -> stockMovementService
