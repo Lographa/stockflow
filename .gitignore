@@ -29,3 +29,32 @@ replay_pid*
 BACKEND_ROADMAP.md
 IMPLEMENTATION_PLAN.md
 docs/superpowers/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Env variants. .env.example stays tracked.
+.env.*
+!.env.example
+
+# Private keys and certificates
+*.pem
+*.p12
+*.pfx
+*.jks
+
+# Database dumps and backups. Schema SQL under database/ stays tracked.
+*.dump
+*.bak
+*.sql.gz
+*.sql.bak
+
+# Local IDE metadata. Shared .vscode launch and settings stay tracked.
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Tool caches
+.cache/
